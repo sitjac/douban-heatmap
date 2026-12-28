@@ -646,12 +646,12 @@
                 const color = MEDIA_COLORS[group.type] ? MEDIA_COLORS[group.type][2] : '#666';
                 const itemsHtml = group.items.map((item) => {
                     const fullText = `《${item.title}》${item.rating ? `（${item.rating}★）` : ''}`;
-                    return `<span style="flex:0 0 auto; white-space:nowrap;" title="${escapeHtml(fullText)}">${escapeHtml(fullText)}</span>`;
+                    return `<div style="display:block; min-width:0; padding:1px 0; white-space:normal; overflow-wrap:anywhere;" title="${escapeHtml(fullText)}">${escapeHtml(fullText)}</div>`;
                 }).join('');
                 return `
                     <div style="display:flex; align-items:flex-start; gap:8px; min-width:0; padding:2px 0;">
                         <span style="flex:0 0 auto; white-space:nowrap; color:${color}; font-weight:bold;">${typeLabel} · ${statusLabel}（${group.items.length}）</span>
-                        <div style="display:flex; gap:8px; flex:1 1 auto; min-width:0; overflow-x:auto; white-space:nowrap; padding-bottom:2px; scrollbar-width:thin;">${itemsHtml}</div>
+                        <div style="display:flex; flex-direction:column; gap:2px; flex:1 1 auto; min-width:0;">${itemsHtml}</div>
                     </div>`;
             }).join('');
 
