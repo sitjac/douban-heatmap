@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Douban Movie Heatmap",
+  "version": "0.1.0",
+  "description": "Embed a GitHub-style heatmap on Douban profile pages.",
+  "homepage_url": "https://github.com/sitjac/douban-heatmap",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://movie.douban.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.douban.com/people/*",
+        "https://douban.com/people/*",
+        "https://movie.douban.com/people/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

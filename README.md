@@ -1,6 +1,8 @@
 # Douban Movie Heatmap
 
-A Tampermonkey userscript that embeds a heatmap on Douban profile pages.
+A standalone browser extension that embeds a GitHub-style viewing heatmap on Douban profile pages.
+
+[中文说明](README.zh-CN.md) · [Release Notes](RELEASE_NOTES.md)
 
 ## Features
 
@@ -10,16 +12,19 @@ A Tampermonkey userscript that embeds a heatmap on Douban profile pages.
 - Local caching with incremental sync on subsequent visits
 - Per-user cache isolation by Douban UID
 - Request throttling to reduce the chance of rate limiting
+- Standalone Manifest V3 extension for Chrome / Edge
 
 ## Installation
 
-1. Install [Tampermonkey](https://www.tampermonkey.net/) in your browser.
-2. Open the Tampermonkey dashboard and create a new script.
-3. Replace the default content with the full contents of [`main.js`](main.js) and save it.
-4. Make sure Tampermonkey is allowed to run on `douban.com`.
+### Load unpacked
 
-> **Chrome / Edge users:** Recent Chromium versions require enabling **Allow User Scripts** for Tampermonkey.
-> Open `chrome://extensions` (or `edge://extensions`) → Tampermonkey → Details → enable **Allow User Scripts**. If the option is missing, enable **Developer mode** first.
+1. Clone or download this repository.
+2. Open `chrome://extensions` (or `edge://extensions`).
+3. Enable **Developer mode**.
+4. Click **Load unpacked** and select the repository root folder.
+5. Pin **Douban Movie Heatmap** to the toolbar if desired.
+
+No Tampermonkey or other userscript manager is needed.
 
 ## Usage
 
@@ -36,34 +41,49 @@ A Tampermonkey userscript that embeds a heatmap on Douban profile pages.
 
 ## How It Works
 
-1. The script matches Douban profile URLs and extracts the user UID from `/people/<uid>/`.
+1. `content.js` matches Douban profile URLs and extracts the user UID from `/people/<uid>/`.
 2. It inserts a container after `#db-usr-profile`.
-3. It requests the public "watched" list from `movie.douban.com` via `GM_xmlhttpRequest`.
-4. Each page is parsed with `DOMParser` to extract title, subject ID, date, and rating.
-5. Records are merged, deduplicated by `id + date`, and stored with `GM_setValue`.
-6. Records are grouped by date and rendered as an SVG calendar heatmap with five color levels.
+3. It asks the background service worker (`background.js`) to fetch the public "watched" list from `movie.douban.com`.
+4. The background worker performs the cross-origin request using the extension's `host_permissions`.
+5. Each page is parsed with `DOMParser` to extract title, subject ID, date, and rating.
+6. Records are merged, deduplicated by `id + date`, and stored with `chrome.storage.local`.
+7. Records are grouped by date and rendered as an SVG calendar heatmap with five color levels.
+
+## Permissions
+
+| Permission | Purpose |
+| --- | --- |
+| `storage` | Store synced viewing records locally in the browser |
+| `https://movie.douban.com/*` | Fetch the public "watched" list from Douban |
+
+The extension only runs content scripts on Douban profile pages.
 
 ## Data & Privacy
 
 - All data stays in your browser.
-- Records are stored in Tampermonkey's extension storage under the key `douban_movie_heatmap_<uid>`.
+- Records are stored in `chrome.storage.local` under the key `douban_movie_heatmap_<uid>`.
 - No data is sent to any third-party server; the only network requests go to `movie.douban.com`.
-- Removing the script or clearing Tampermonkey data deletes the cache.
+- Removing the extension or clearing extension data deletes the cache.
 
 ## Notes
 
 - Only the public "watched" list is fetched.
-- The script depends on Douban's current page structure; selector updates may be needed if Douban redesigns the page.
+- The extension depends on Douban's current page structure; selector updates may be needed if Douban redesigns the page.
 - Sync can be interrupted by network errors or Douban rate limiting; cached data is preserved and you can retry later.
+- A Chrome Web Store listing is not yet published; load unpacked is the current installation method.
 
 ## Project Structure
 
 ```text
 .
-├── main.js            # Tampermonkey userscript
-├── README.md          # English documentation
-├── README.zh-CN.md    # Chinese documentation
-└── LICENSE            # MIT License
+├── manifest.json
+├── background.js
+├── content.js
+├── icons/
+├── README.md
+├── README.zh-CN.md
+├── RELEASE_NOTES.md
+└── LICENSE
 ```
 
 ## License

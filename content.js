@@ -1,19 +1,3 @@
-// ==UserScript==
-// @name         Douban Movie Heatmap
-// @namespace    https://github.com/sitjac/douban-heatmap
-// @version      0.0.1
-// @description  Embed a GitHub-style heatmap on Douban profile pages
-// @match        https://www.douban.com/people/*
-// @match        https://douban.com/people/*
-// @match        https://movie.douban.com/people/*
-// @grant        GM_xmlhttpRequest
-// @grant        GM_getValue
-// @grant        GM_setValue
-// @connect      movie.douban.com
-// @connect      douban.com
-// @run-at       document-idle
-// ==/UserScript==
-
 (function () {
     'use strict';
     console.log('[Douban Movie Heatmap] Script injected on', location.href);
@@ -60,35 +44,65 @@
     const yearSelect = container.querySelector('#hm-year-select');
     const syncBtn = container.querySelector('#hm-sync-btn');
 
-    // 3. Cross-origin request wrapper and HTML parser
+    // 3. Extension storage and background fetch wrappers
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    }[ch]));
 
-    function fetchCollectPage(start) {
-        return new Promise((resolve, reject) => {
-            GM_xmlhttpRequest({
-                method: 'GET',
-                url: `https://movie.douban.com/people/${uid}/collect?start=${start}&sort=time&rating=all&filter=all&mode=grid&type=all`,
-                onload: (res) => {
-                    if (res.status !== 200) return reject(new Error(`HTTP ${res.status}`));
-                    const doc = new DOMParser().parseFromString(res.responseText, 'text/html');
-                    const items = Array.from(doc.querySelectorAll('.grid-view .item')).map((el) => {
-                        const linkEl = el.querySelector('.title a');
-                        const url = linkEl ? linkEl.href : '';
-                        const idMatch = url.match(/subject\/(\d+)/);
-                        const title = linkEl
-                            ? (linkEl.querySelector('em')?.textContent || linkEl.textContent).trim().split('/')[0].trim()
-                            : 'Unknown title';
-                        const date = el.querySelector('.date')?.textContent.trim() || '';
-                        const ratingClass = Array.from(el.querySelectorAll('span')).find((s) => /^rating\d-t$/.test(s.className))?.className || '';
-                        const rating = ratingClass ? Number(ratingClass.match(/\d/)[0]) : 0;
-                        return { id: idMatch ? idMatch[1] : title + date, title, date, rating, url };
-                    });
-                    const hasNext = Boolean(doc.querySelector('.paginator .next a'));
-                    resolve({ items, hasNext });
-                },
-                onerror: reject
+    function getCached() {
+        return new Promise((resolve) => {
+            chrome.storage.local.get(STORAGE_KEY, (result) => {
+                const records = result[STORAGE_KEY];
+                resolve(Array.isArray(records) ? records : []);
             });
         });
+    }
+
+    function setCached(records) {
+        return new Promise((resolve) => {
+            chrome.storage.local.set({ [STORAGE_KEY]: records }, resolve);
+        });
+    }
+
+    function requestCollectPage(url) {
+        return new Promise((resolve, reject) => {
+            chrome.runtime.sendMessage({ type: 'FETCH_COLLECT_PAGE', url }, (response) => {
+                if (chrome.runtime.lastError) {
+                    reject(new Error(chrome.runtime.lastError.message));
+                    return;
+                }
+                if (!response || !response.ok) {
+                    reject(new Error(response && response.error ? response.error : 'Request failed'));
+                    return;
+                }
+                resolve(response.html);
+            });
+        });
+    }
+
+    async function fetchCollectPage(start) {
+        const url = `https://movie.douban.com/people/${uid}/collect?start=${start}&sort=time&rating=all&filter=all&mode=grid&type=all`;
+        const html = await requestCollectPage(url);
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const items = Array.from(doc.querySelectorAll('.grid-view .item')).map((el) => {
+            const linkEl = el.querySelector('.title a');
+            const url = linkEl ? linkEl.href : '';
+            const idMatch = url.match(/subject\/(\d+)/);
+            const title = linkEl
+                ? (linkEl.querySelector('em')?.textContent || linkEl.textContent).trim().split('/')[0].trim()
+                : 'Unknown title';
+            const date = el.querySelector('.date')?.textContent.trim() || '';
+            const ratingClass = Array.from(el.querySelectorAll('span')).find((s) => /^rating\d-t$/.test(s.className))?.className || '';
+            const rating = ratingClass ? Number(ratingClass.match(/\d/)[0]) : 0;
+            return { id: idMatch ? idMatch[1] : title + date, title, date, rating, url };
+        });
+        const hasNext = Boolean(doc.querySelector('.paginator .next a'));
+        return { items, hasNext };
     }
 
     // 4. Incremental / full sync logic
@@ -98,12 +112,12 @@
         isSyncing = true;
         syncBtn.disabled = true;
 
-        const cached = GM_getValue(STORAGE_KEY, []);
-        const map = new Map(cached.map((item) => [`${item.id}_${item.date}`, item]));
-        let start = 0;
-        let added = 0;
-
         try {
+            const cached = await getCached();
+            const map = new Map(cached.map((item) => [`${item.id}_${item.date}`, item]));
+            let start = 0;
+            let added = 0;
+
             while (true) {
                 statusEl.textContent = `Fetching page ${start / 15 + 1}...`;
                 const { items, hasNext } = await fetchCollectPage(start);
@@ -129,11 +143,11 @@
             }
 
             const merged = Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
-            GM_setValue(STORAGE_KEY, merged);
+            await setCached(merged);
             statusEl.textContent = added > 0
                 ? `Added ${added} new record(s) (${merged.length} total)`
                 : `Up to date (${merged.length} total)`;
-            refreshUI();
+            await refreshUI();
         } catch (err) {
             statusEl.textContent = `Sync interrupted: ${err.message}`;
         } finally {
@@ -200,15 +214,15 @@
                 if (!list.length) {
                     detailBar.textContent = `${d}: No viewing records`;
                 } else {
-                    const names = list.map((i) => `"${i.title}"${i.rating ? ` (${i.rating}★)` : ''}`).join(', ');
+                    const names = list.map((i) => `"${escapeHtml(i.title)}"${i.rating ? ` (${i.rating}★)` : ''}`).join(', ');
                     detailBar.innerHTML = `<strong>${d}</strong> (${list.length} title${list.length > 1 ? 's' : ''}): ${names}`;
                 }
             });
         });
     }
 
-    function refreshUI() {
-        const records = GM_getValue(STORAGE_KEY, []);
+    async function refreshUI() {
+        const records = await getCached();
         const years = Array.from(new Set(records.map((r) => r.date?.slice(0, 4)).filter(Boolean))).sort((a, b) => b - a);
         const currentVal = yearSelect.value || 'recent';
 
@@ -218,21 +232,23 @@
         renderHeatmap(records, yearSelect.value);
     }
 
-    yearSelect.addEventListener('change', () => {
+    yearSelect.addEventListener('change', async () => {
         container.querySelector('#hm-year-label').textContent = yearSelect.value === 'recent' ? 'Recent Year' : yearSelect.value;
-        renderHeatmap(GM_getValue(STORAGE_KEY, []), yearSelect.value);
+        renderHeatmap(await getCached(), yearSelect.value);
     });
 
     syncBtn.addEventListener('click', () => syncRecords(false));
 
     // Render immediately; if cache exists, run a silent incremental sync
-    const initialRecords = GM_getValue(STORAGE_KEY, []);
-    refreshUI();
-    if (initialRecords.length > 0) {
-        syncRecords(true);
-    } else {
-        statusEl.textContent = 'First run: click "Sync Records" to fetch your history.';
-    }
+    (async () => {
+        const initialRecords = await getCached();
+        await refreshUI();
+        if (initialRecords.length > 0) {
+            syncRecords(true);
+        } else {
+            statusEl.textContent = 'First run: click "Sync Records" to fetch your history.';
+        }
+    })();
     } catch (err) {
         console.error('[Douban Movie Heatmap] Runtime error', err);
         const tip = document.createElement('div');
