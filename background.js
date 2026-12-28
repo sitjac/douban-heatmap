@@ -1,7 +1,7 @@
 'use strict';
 
-const COLLECT_URL_PATTERN = /^https:\/\/movie\.douban\.com\/people\/[^/]+\/collect\?/;
-const PROFILE_URL_PATTERN = /^https:\/\/(www\.)?douban\.com\/people\//;
+const COLLECT_URL_PATTERN = /^https:\/\/(movie|book|music)\.douban\.com\/people\/[^/]+\/(collect|do|wish)\?/;
+const PROFILE_URL_PATTERN = /^https:\/\/((www|movie)\.)?douban\.com\/people\//;
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message || message.type !== 'FETCH_COLLECT_PAGE') return false;

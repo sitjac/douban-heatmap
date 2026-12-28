@@ -1,14 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "Douban Movie Heatmap",
-  "version": "0.1.0",
-  "description": "Embed a GitHub-style heatmap on Douban profile pages.",
+  "name": "Douban Books, Movies & Music Heatmap",
+  "version": "0.2.0",
+  "description": "Embed a GitHub-style books, movies, and music activity heatmap on Douban profile pages.",
   "homepage_url": "https://github.com/sitjac/douban-heatmap",
   "permissions": [
     "storage"
   ],
   "host_permissions": [
-    "https://movie.douban.com/*"
+    "https://movie.douban.com/*",
+    "https://book.douban.com/*",
+    "https://music.douban.com/*"
   ],
   "background": {
     "service_worker": "background.js"
