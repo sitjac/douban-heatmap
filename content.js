@@ -92,7 +92,7 @@
                 <div id="hm-progress-fill" style="height:100%; width:0%; background:#4cc36a; transition:width .2s;"></div>
             </div>
         </div>
-        <div id="hm-graph-wrap" style="overflow-x:auto; padding-bottom:4px;"></div>
+        <div id="hm-graph-wrap" style="padding-bottom:4px;"></div>
         <div id="hm-detail-bar" style="margin-top:8px; padding:4px 6px; font-size:12px; color:#666; min-height:18px; line-height:1.6; background:#fafafa; border-radius:4px;">将鼠标悬停在格子上查看当天记录</div>
         <div id="hm-info-panel" style="margin-top:10px; padding-top:10px; border-top:1px solid #f0f0f0;">
             <div style="font-size:12px; color:#666; line-height:1.6;">你在豆瓣每一天的书影音记录。每一次想、在、过的标记，都会点亮当天的小格子，记录越多，颜色越深。</div>
@@ -537,32 +537,45 @@
         });
 
         // Compute the date range (recent year or a specific calendar year)
-        let endDate = selectedYear === 'recent' ? new Date() : new Date(`${selectedYear}-12-31T00:00:00`);
-        let startDate = selectedYear === 'recent'
+        const endDate = selectedYear === 'recent' ? new Date() : new Date(`${selectedYear}-12-31T00:00:00`);
+        const startDate = selectedYear === 'recent'
             ? new Date(endDate.getFullYear() - 1, endDate.getMonth(), endDate.getDate())
             : new Date(`${selectedYear}-01-01T00:00:00`);
 
         // Align the start date to Sunday
         startDate.setDate(startDate.getDate() - startDate.getDay());
 
-        const cellSize = 12;
-        const gap = 3;
-        const step = cellSize + gap;
-        const topPad = 18;
-
-        let col = 0;
-        let lastCol = 0;
-        let rects = '';
+        // Pre-compute dates so we can size cells to fit the container width
+        const dates = [];
         const cur = new Date(startDate);
-
         while (cur <= endDate) {
-            const row = cur.getDay();
-            lastCol = col;
             const yyyy = cur.getFullYear();
             const mm = String(cur.getMonth() + 1).padStart(2, '0');
             const dd = String(cur.getDate()).padStart(2, '0');
-            const dateStr = `${yyyy}-${mm}-${dd}`;
+            dates.push({
+                dateStr: `${yyyy}-${mm}-${dd}`,
+                row: cur.getDay()
+            });
+            cur.setDate(cur.getDate() + 1);
+        }
 
+        const totalCols = Math.max(1, Math.ceil(dates.length / 7));
+        const availableWidth = graphWrap.clientWidth || Math.max(240, container.clientWidth - 32);
+
+        // Fit all weeks into the available width (no horizontal scrollbar)
+        let gap = 3;
+        let cellSize = Math.floor((availableWidth - gap * (totalCols - 1)) / totalCols);
+        if (cellSize < 6) {
+            gap = 2;
+            cellSize = Math.floor((availableWidth - gap * (totalCols - 1)) / totalCols);
+        }
+        cellSize = Math.max(3, Math.min(cellSize, 14));
+        const step = cellSize + gap;
+        const topPad = 18;
+
+        let rects = '';
+        dates.forEach(({ dateStr, row }, index) => {
+            const col = Math.floor(index / 7);
             const dayItems = countByDate[dateStr] || [];
             const x = col * step;
             const y = topPad + row * step;
@@ -589,32 +602,34 @@
                 });
                 rects += `<g class="hm-cell" data-date="${dateStr}" style="cursor:pointer;">${inner}<rect x="${x}" y="${y}" width="${cellSize}" height="${cellSize}" fill="transparent"></rect></g>`;
             }
+        });
 
-            if (row === 6) col++;
-            cur.setDate(cur.getDate() + 1);
-        }
+        const svgWidth = totalCols * step - gap;
+        const svgHeight = topPad + 7 * step;
 
-        // Month labels above the columns
+        // Month labels above the columns, skipping labels that would overlap
         let monthLabels = '';
-        let lastLabelCol = -10;
+        let lastLabelEnd = -10;
+        const estimateTextWidth = (text) => Array.from(text).reduce((sum, ch) => sum + (ch.charCodeAt(0) > 255 ? 10 : 5.8), 0);
         const monthDate = new Date(startDate.getFullYear(), startDate.getMonth(), 1);
         while (monthDate <= endDate) {
             if (monthDate >= startDate) {
                 const colIndex = Math.round((monthDate - startDate) / (7 * 24 * 60 * 60 * 1000));
-                if (colIndex - lastLabelCol >= 2) {
-                    const label = monthDate.getMonth() === 0
-                        ? `${monthDate.getFullYear()}年1月`
-                        : `${monthDate.getMonth() + 1}月`;
-                    monthLabels += `<text x="${colIndex * step}" y="11" font-size="10" fill="#999">${label}</text>`;
-                    lastLabelCol = colIndex;
+                const label = monthDate.getMonth() === 0
+                    ? `${monthDate.getFullYear()}年1月`
+                    : `${monthDate.getMonth() + 1}月`;
+                const labelX = colIndex * step;
+                if (labelX >= lastLabelEnd + 6) {
+                    const labelWidth = estimateTextWidth(label);
+                    const x = labelX + labelWidth > svgWidth ? svgWidth - labelWidth : labelX;
+                    monthLabels += `<text x="${Math.max(0, x)}" y="11" font-size="10" fill="#999">${label}</text>`;
+                    lastLabelEnd = labelX + labelWidth;
                 }
             }
             monthDate.setMonth(monthDate.getMonth() + 1);
         }
 
-        const svgWidth = (lastCol + 1) * step;
-        const svgHeight = topPad + 7 * step;
-        graphWrap.innerHTML = `<svg width="${svgWidth}" height="${svgHeight}" style="display:block;">${monthLabels}${rects}</svg>`;
+        graphWrap.innerHTML = `<svg width="${svgWidth}" height="${svgHeight}" style="display:block; max-width:100%;">${monthLabels}${rects}</svg>`;
 
         // Bind hover / click interactions
         const showDetail = (dateStr) => {
@@ -684,6 +699,27 @@
     yearSelect.addEventListener('change', updateHeatmap);
     typeSelect.addEventListener('change', updateHeatmap);
     statusSelect.addEventListener('change', updateHeatmap);
+
+    // Re-render when the container width changes so cells keep filling the panel
+    let resizeTimer = null;
+    let lastGraphWidth = graphWrap.clientWidth;
+    const scheduleRelayout = () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+            lastGraphWidth = graphWrap.clientWidth;
+            updateHeatmap();
+        }, 120);
+    };
+    window.addEventListener('resize', scheduleRelayout);
+    if (typeof ResizeObserver !== 'undefined') {
+        const resizeObserver = new ResizeObserver(() => {
+            const width = graphWrap.clientWidth;
+            if (Math.abs(width - lastGraphWidth) < 1) return;
+            lastGraphWidth = width;
+            scheduleRelayout();
+        });
+        resizeObserver.observe(graphWrap);
+    }
     syncBtn.addEventListener('click', () => syncRecords(false));
     infoToggle.addEventListener('click', () => {
         infoPanel.style.display = infoPanel.style.display === 'none' ? 'block' : 'none';
